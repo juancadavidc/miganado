@@ -344,12 +344,15 @@ registrarlo.
 Las tools del agente (`backend/src/telegram/tools.ts`) **no tocan la base**: llaman
 a la misma API REST firmando un token del usuario vinculado, así heredan
 validaciones y permisos (p. ej. solo el dueño registra ventas). Cubren: listar
-fincas y lotes, ver una finca (potreros + ganado) y un lote, crear lote, registrar
+fincas y lotes, ver una finca (potreros + ganado) y un lote, crear y **corregir
+lote** (solo los campos que cambian; recalcula $/kg ↔ bruto y valor a pagar =
+bruto − deducción), registrar
 pesaje, gasto, **flete compartido** entre varios lotes (reparto por cabeza),
 marcar gasto pagado, venta, mover lote de potrero, crear potrero, registrar y
 corregir animales, **crías** (registrar, listar, destete/muerte y **venta de
-varias crías** con reparto entre lotes), anotar y borrar registros (pide
-confirmación antes de vender o borrar).
+varias crías** con reparto entre lotes), anotar y borrar registros (un lote solo
+se borra si no tiene pesajes, gastos ni ventas; pide confirmación antes de vender
+o borrar).
 La conversación vive en memoria por chat (se pierde al reiniciar el backend).
 
 ## Mapa vivo (`/mapa`)
