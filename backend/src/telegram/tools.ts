@@ -167,6 +167,48 @@ const tools: Tool[] = [
   },
   {
     def: {
+      name: 'actualizar_lote',
+      description:
+        'Corrige la compra de un lote: manda solo los campos que cambian. Si cambia el $/kg (valorFinal) o los kilos se recalcula el bruto (valorTotal); si cambia el bruto se recalcula el $/kg; y si cambia el bruto o la deducción, valorAPagar = bruto − deducción (salvo que mandes valorAPagar). notas: null la borra. Valores comerciales: solo el dueño. Antes de llamarla muestra el cambio y espera un "sí".',
+      input_schema: {
+        type: 'object',
+        properties: {
+          loteId: { type: 'string' },
+          fecha: FECHA,
+          sexo: { type: 'string', enum: SEXOS },
+          cantidad: { type: 'integer', minimum: 1 },
+          pesoTotal: { type: 'number', description: 'Kilos totales de la compra' },
+          valorFinal: { type: 'number', description: 'Precio por kilo de la compra' },
+          valorTotal: { type: 'number', description: 'Bruto (kilos × $/kg)' },
+          deduccion: { type: 'number' },
+          valorAPagar: { type: 'number', description: 'Lo que se pagó por el lote' },
+          loteNumero: { type: 'string' },
+          notas: { type: ['string', 'null'] },
+        },
+        required: ['loteId'],
+      },
+    },
+    run: async (u, { loteId, ...i }) => {
+      const id = encodeURIComponent(loteId);
+      const { lote: l } = (await api(u, 'GET', `/api/lotes/${id}`)) as any;
+      const peso = i.pesoTotal ?? Number(l.pesoTotal);
+      const d = { ...i };
+      if (d.valorFinal !== undefined && d.valorTotal === undefined) d.valorTotal = Math.round(peso * d.valorFinal);
+      else if (d.valorTotal !== undefined && d.valorFinal === undefined && peso > 0) d.valorFinal = Math.round(d.valorTotal / peso);
+      else if (d.pesoTotal !== undefined && d.valorTotal === undefined && Number(l.valorFinal) > 0) d.valorTotal = Math.round(peso * Number(l.valorFinal));
+      if (d.valorAPagar === undefined && (d.valorTotal !== undefined || d.deduccion !== undefined)) {
+        d.valorAPagar = Math.max(0, (d.valorTotal ?? Number(l.valorTotal)) - (d.deduccion ?? Number(l.deduccion)));
+      }
+      const { lote: a } = (await api(u, 'PUT', `/api/lotes/${id}`, d)) as any;
+      return {
+        id: a.id, loteNumero: a.loteNumero, fecha: dia(a.fecha), sexo: a.sexo, cantidad: a.cantidad,
+        pesoTotal: n(a.pesoTotal), valorFinalKg: n(a.valorFinal), valorTotal: n(a.valorTotal),
+        deduccion: n(a.deduccion), valorAPagar: n(a.valorAPagar), notas: a.notas,
+      };
+    },
+  },
+  {
+    def: {
       name: 'registrar_pesaje',
       description: 'Registra un pesaje del grupo: cuántas cabezas se pesaron y el peso total en kg.',
       input_schema: {
@@ -437,18 +479,26 @@ const tools: Tool[] = [
   {
     def: {
       name: 'eliminar_registro',
-      description: 'Borra un registro por id. Solo después de que el usuario lo confirme explícitamente.',
+      description:
+        'Borra un registro por id. Solo después de que el usuario lo confirme explícitamente. Un lote solo se borra si no tiene pesajes, gastos ni ventas (para corregir valores usa actualizar_lote).',
       input_schema: {
         type: 'object',
         properties: {
-          tipo: { type: 'string', enum: ['gasto', 'pesaje', 'venta', 'anotacion', 'animal'] },
+          tipo: { type: 'string', enum: ['gasto', 'pesaje', 'venta', 'anotacion', 'animal', 'lote'] },
           id: { type: 'string' },
         },
         required: ['tipo', 'id'],
       },
     },
     run: async (u, i) => {
-      const ruta = { gasto: 'gastos', pesaje: 'pesajes', venta: 'ventas', anotacion: 'anotaciones', animal: 'animales' }[
+      if (i.tipo === 'lote') {
+        // El DELETE del lote borra en cascada todo su historial: desde el chat solo un lote vacío.
+        const { lote: l } = (await api(u, 'GET', `/api/lotes/${encodeURIComponent(i.id)}`)) as any;
+        if (l.pesajes.length || l.gastos.length || l.ventas.length) {
+          throw new Error('El lote tiene pesajes, gastos o ventas: no se borra; corrígelo con actualizar_lote');
+        }
+      }
+      const ruta = { gasto: 'gastos', pesaje: 'pesajes', venta: 'ventas', anotacion: 'anotaciones', animal: 'animales', lote: 'lotes' }[
         i.tipo as 'gasto'
       ];
       return api(u, 'DELETE', `/api/${ruta}/${encodeURIComponent(i.id)}`);
